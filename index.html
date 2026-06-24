@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>麻将消除</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+body{background:linear-gradient(135deg,#0a2e18 0%,#145a32 50%,#0a2e18 100%);min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;overflow:hidden;padding:8px}
+
+.header{text-align:center;margin-bottom:10px;color:#ffd700;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+.header h1{font-size:clamp(20px,6vw,30px);letter-spacing:6px;margin:0}
+.header .tip{font-size:12px;color:#90d890;margin-top:4px;opacity:.85}
+
+.info-bar{display:flex;gap:12px;margin-bottom:10px;background:rgba(0,0,0,.3);padding:8px 18px;border-radius:12px;border:1.5px solid rgba(255,215,0,.2);flex-wrap:wrap;justify-content:center}
+.info-item{text-align:center;min-width:55px}
+.info-item .lb{font-size:11px;color:#7ab87a}
+.info-item .val{font-size:clamp(18px,5.5vw,24px);font-weight:bold;color:#ffd700}
+.info-item .val.danger{color:#ff6b6b;animation:pulse .5s ease-in-out infinite alternate}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.2)}}
+
+.board-wrap{background:rgba(0,0,0,.25);border-radius:12px;padding:6px;border:2px solid rgba(255,215,0,.25);box-shadow:0 8px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.05);touch-action:none}
+.board{display:grid;gap:2px;touch-action:none}
+
+.cell{aspect-ratio:1;background:linear-gradient(155deg,#f5e6c0 0%,#e8d5a8 50%,#d4b896 100%);border:1.5px solid #8b7355;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(14px,4.5vw,24px);position:relative;box-shadow:1px 2px 5px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.35);min-width:26px;min-height:26px;max-width:50px;max-height:50px;transition:opacity .3s ease}
+.cell.empty{background:transparent;border-color:transparent;box-shadow:none;pointer-events:none}
+.cell.empty::after{display:none}
+.cell::after{content:'';position:absolute;inset:2px;border:.5px solid rgba(100,80,50,.15);border-radius:2px;pointer-events:none}
+.cell.matched{animation:matchPop .48s cubic-bezier(.22,.68,.36,1) forwards}
+@keyframes matchPop{0%{transform:scale(1) rotate(0deg);opacity:1}45%{transform:scale(1.35) rotate(12deg);opacity:.85;background:linear-gradient(145deg,#ffd700,#ffed4e)}100%{transform:scale(0) rotate(30deg);opacity:0}}
+
+.btn-row{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;justify-content:center}
+.btn{padding:9px 22px;border:none;border-radius:20px;font-size:clamp(12px,3.5vw,15px);font-weight:bold;cursor:pointer;letter-spacing:1px;transition:all .15s;white-space:nowrap;font-family:inherit}
+.btn:active{transform:scale(.93)}
+.b-primary{background:linear-gradient(145deg,#ffd700,#e6c000);color:#1a3a1a;box-shadow:0 3px 10px rgba(255,215,0,.3)}
+.b-secondary{background:linear-gradient(145deg,#3a7ec8,#2a5f96);color:#fff;box-shadow:0 3px 10px rgba(58,126,200,.3)}
+
+.modal-mask{display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:1000;align-items:center;justify-content:center;backdrop-filter:blur(3px)}
+.modal-mask.show{display:flex}
+.modal-box{background:linear-gradient(145deg,#145a32,#0a3a1a);border:2.5px solid #ffd700;border-radius:16px;padding:28px 24px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.7);animation:modalIn .3s cubic-bezier(.22,.68,.36,1);max-width:92%;width:320px}
+@keyframes modalIn{from{transform:scale(.7) translateY(40px);opacity:0}to{transform:scale(1) translateY(0);opacity:1}}
+.modal-box h2{font-size:clamp(22px,6vw,30px);color:#ffd700;margin-bottom:10px;text-shadow:0 2px 8px rgba(0,0,0,.4)}
+.modal-box p{font-size:14px;color:#c8e8c8;line-height:1.8;margin-bottom:18px;white-space:pre-line}
+.modal-box .btn{margin:4px 6px}
+
+.particles-canvas{position:fixed;inset:0;pointer-events:none;z-index:999}
+</style>
+</head>
+<body>
+
+<div class="header">
+    <h1>🀄 麻将消除 🀄</h1>
+    <div class="tip">在棋盘上滑动行/列 · 让相同麻将碰在一起</div>
+</div>
+
+<div class="info-bar">
+    <div class="info-item"><div class="lb">步数</div><div class="val" id="ui-steps">50</div></div>
+    <div class="info-item"><div class="lb">剩余</div><div class="val" id="ui-left">64</div></div>
+    <div class="info-item"><div class="lb">得分</div><div class="val" id="ui-score">0</div></div>
+</div>
+
+<div class="board-wrap">
+    <div class="board" id="board"></div>
+</div>
+
+<div class="btn-row">
+    <button class="btn b-primary" onclick="game.restart()">🔄 重新开始</button>
+    <button class="btn b-secondary" id="btn-sound" onclick="game.toggleSound()">🔊 音效</button>
+</div>
+
+<div class="modal-mask" id="modal">
+    <div class="modal-box">
+        <h2 id="modal-title"></h2>
+        <p id="modal-msg"></p>
+        <button class="btn b-primary" onclick="game.restart()">🔄 再来一局</button>
+    </div>
+</div>
+
+<canvas class="particles-canvas" id="particles"></canvas>
+
+<script>
+"use strict";
+
+// ==================== 音效系统 ====================
+class Sound {
+    constructor() {
+        this.actx = null;
+        this.bgmTimer = null;
+        this.muted = false;
+        this.bgmOn = false;
+    }
+
+    init() {
+        if (this.actx) return;
+        this.actx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    // 木牌滑动摩擦声（带滤波的短噪声）
+    playSlide() {
+        if (this.muted || !this.actx) return;
+        const ctx = this.actx;
+        const t = ctx.currentTime;
+        const len = Math.floor(ctx.sampleRate * 0.09);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        // 生成类木摩擦噪声（指数衰减）
+        for (let i = 0; i < len; i++) {
+            const env = Math.pow(1 - i / len, 4);
+            d[i] = (Math.random() * 2 - 1) * 0.22 * env;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        // 带通滤波，模拟木质摩擦频谱
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 680;
+        bp.Q.value = 1.2;
+        const gn = ctx.createGain();
+        gn.gain.setValueAtTime(0.3, t);
+        gn.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        src.connect(bp);
+        bp.connect(gn);
+        gn.connect(ctx.destination);
+        src.start(t);
+        src.stop(t + 0.09);
+    }
+
+    // 清脆配对碰撞音（双频 + 短噪声）
+    playMatch() {
+        if (this.muted || !this.actx) return;
+        const ctx = this.actx;
+        const t = ctx.currentTime;
+
+        // 主频（碰撞基音）
+        const o1 = ctx.createOscillator();
+        o1.type = 'sine';
+        o1.frequency.setValueAtTime(1800, t);
+        o1.frequency.exponentialRampToValueAtTime(1000, t + 0.1);
+        const g1 = ctx.createGain();
+        g1.gain.setValueAtTime(0.25, t);
+        g1.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+        o1.connect(g1);
+        g1.connect(ctx.destination);
+        o1.start(t);
+        o1.stop(t + 0.13);
+
+        // 泛音（让碰撞更清脆）
+        const o2 = ctx.createOscillator();
+        o2.type = 'sine';
+        o2.frequency.setValueAtTime(2800, t);
+        o2.frequency.exponentialRampToValueAtTime(1600, t + 0.06);
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.12, t);
+        g2.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        o2.connect(g2);
+        g2.connect(ctx.destination);
+        o2.start(t);
+        o2.stop(t + 0.09);
+
+        // 极短高频噪声（碰撞质感）
+        const nLen = Math.floor(ctx.sampleRate * 0.035);
+        const nBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
+        const nd = nBuf.getChannelData(0);
+        for (let i = 0; i < nLen; i++) {
+            nd[i] = (Math.random() * 2 - 1) * 0.1 * Math.pow(1 - i / nLen, 7);
+        }
+        const ns = ctx.createBufferSource();
+        ns.buffer = nBuf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 3000;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.15, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+        ns.connect(hp);
+        hp.connect(ng);
+        ng.connect(ctx.destination);
+        ns.start(t);
+        ns.stop(t + 0.035);
+    }
+
+    // 轻松BGM（五声音阶随机旋律 + 简单低音伴奏）
+    startBGM() {
+        if (this.muted || !this.actx || this.bgmOn) return;
+        this.bgmOn = true;
+        const ctx = this.actx;
+        // 五声音阶 C D E G A (频率)
+        const scale = [523, 587, 659, 784, 880, 988, 1047];
+        let idx = 0;
+
+        const playNote = () => {
+            if (!this.bgmOn || this.muted) return;
+            const t = ctx.currentTime;
+            const freq = scale[idx % scale.length];
+
+            // 主旋律音
+            const o = ctx.createOscillator();
+            o.type = 'sine';
+            o.frequency.value = freq;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.035, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.33);
+            o.connect(g);
+            g.connect(ctx.destination);
+            o.start(t);
+            o.stop(t + 0.36);
+
+            // 随机跳跃，避免单调
+            idx = (idx + 1 + Math.floor(Math.random() * 3)) % scale.length;
+
+            const delay = 340 + Math.random() * 100;
+            this._bgmTimer = setTimeout(playNote, delay);
+        };
+
+        playNote();
+    }
+
+    stopBGM() {
+        this.bgmOn = false;
+        if (this._bgmTimer) {
+            clearTimeout(this._bgmTimer);
+            this._bgmTimer = null;
+        }
+    }
+
+    toggleSound() {
+        this.muted = !this.muted;
+        if (this.muted) {
+            this.stopBGM();
+        } else {
+            this.startBGM();
+        }
+        return this.muted;
+    }
+}
+
+// ==================== 粒子系统 ====================
+const Particles = {
+    canvas: null,
+    ctx: null,
+    list: [],
+
+    init() {
+        this.canvas = document.getElementById('particles');
+        this.ctx = this.canvas.getContext('2d');
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+        requestAnimationFrame(() => this.loop());
+    },
+
+    resize() {
+        this.canvas.width = window.innerWidth;
+        this.canvas.height = window.innerHeight;
+    },
+
+    emit(x, y, count) {
+        count = count || 10;
+        for (let i = 0; i < count; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 1.5 + Math.random() * 4.5;
+            this.list.push({
+                x: x,
+                y: y,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                life: 1,
+                decay: 0.02 + Math.random() * 0.035,
+                size: 2 + Math.random() * 5,
+                color: `hsl(${38 + Math.random() * 22}, 100%, ${48 + Math.random() * 22}%)`
+            });
+        }
+    },
+
+    loop() {
+        const c = this.ctx;
+        c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        // 过滤掉已消亡的粒子
+        this.list = this.list.filter(p => p.life > 0.01);
+        for (const p of this.list) {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.09;  // 重力
+            p.life -= p.decay;
+            c.globalAlpha = Math.max(0, p.life);
+            c.fillStyle = p.color;
+            c.beginPath();
+            c.arc(p.x, p.y, Math.max(0.5, p.size * p.life), 0, Math.PI * 2);
+            c.fill();
+        }
+        c.globalAlpha = 1;
+        requestAnimationFrame(() => this.loop());
+    }
+};
+
+// ==================== 麻将牌字符集 ====================
+const TILES = [
+    '🀇','🀈','🀉','🀊','🀋','🀌','🀍','🀎','🀏',
+    '🀐','🀑','🀒','🀓','🀔','🀕','🀖','🀗','🀘',
+    '🀙','🀚','🀛','🀜','🀝','🀞','🀟','🀠','🀡',
+    '🀀','🀁','🀂','🀃','🀄','🀅','🀆'
+];
+
+// ==================== 游戏主类 ====================
+class Game {
+    constructor(rows, cols, maxSteps) {
+        this.ROWS = rows;
+        this.COLS = cols;
+        this.maxSteps = maxSteps;
+        this.steps = maxSteps;
+        this.score = 0;
+        this.grid = [];
+        this.animating = false;
+        this.sound = new Sound();
+        this.boardEl = document.getElementById('board');
+
+        Particles.init();
+        this.setupBoard();
+        this.render();
+        this.bindEvents();
+        this.updateUI();
+
+        // 首次用户交互时激活音频（浏览器策略要求）
+        const initAudio = () => {
+            this.sound.init();
+            this.sound.startBGM();
+        };
+        document.addEventListener('click', initAudio, { once: true });
+        document.addEventListener('touchstart', initAudio, { once: true });
+    }
+
+    // 生成棋盘：所有牌成对出现，随机洗牌
+    setupBoard() {
+        const total = this.ROWS * this.COLS;
+        const pairCount = total / 2;
+        const deck = [];
+
+        for (let i = 0; i < pairCount; i++) {
+            const t = TILES[i % TILES.length];
+            deck.push(t, t);
+        }
+
+        // Fisher-Yates 洗牌
+        for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = deck[i];
+            deck[i] = deck[j];
+            deck[j] = tmp;
+        }
+
+        this.grid = [];
+        for (let r = 0; r < this.ROWS; r++) {
+            this.grid[r] = [];
+            for (let c = 0; c < this.COLS; c++) {
+                this.grid[r][c] = deck[r * this.COLS + c];
+            }
+        }
+    }
+
+    // 渲染棋盘到 DOM
+    render() {
+        const b = this.boardEl;
+        b.style.gridTemplateColumns = 'repeat(' + this.COLS + ', 1fr)';
+        b.innerHTML = '';
+        for (let r = 0; r < this.ROWS; r++) {
+            for (let c = 0; c < this.COLS; c++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell' + (this.grid[r][c] === null ? ' empty' : '');
+                cell.dataset.r = r;
+                cell.dataset.c = c;
+                if (this.grid[r][c]) {
+                    cell.textContent = this.grid[r][c];
+                }
+                b.appendChild(cell);
+            }
+        }
+    }
+
+    // 更新信息栏
+    updateUI() {
+        const left = this.countRemaining();
+        const stepsEl = document.getElementById('ui-steps');
+        stepsEl.textContent = this.steps;
+        document.getElementById('ui-left').textContent = left;
+        document.getElementById('ui-score').textContent = this.score;
+        stepsEl.classList.toggle('danger', this.steps <= 5);
+        document.getElementById('btn-sound').textContent = this.sound.muted ? '🔇 静音' : '🔊 音效';
+    }
+
+    countRemaining() {
+        let n = 0;
+        for (let r = 0; r < this.ROWS; r++) {
+            for (let c = 0; c < this.COLS; c++) {
+                if (this.grid[r][c] !== null) n++;
+            }
+        }
+        return n;
+    }
+
+    // ===== 滑动逻辑（循环移位）=====
+    slideRow(row, dir) {
+        // dir: +1 向右移, -1 向左移
+        const newRow = new Array(this.COLS).fill(null);
+        for (let c = 0; c < this.COLS; c++) {
+            newRow[(c + dir + this.COLS) % this.COLS] = this.grid[row][c];
+        }
+        this.grid[row] = newRow;
+    }
+
+    slideCol(col, dir) {
+        // dir: +1 向下移, -1 向上移
+        const newCol = new Array(this.ROWS).fill(null);
+        for (let r = 0; r < this.ROWS; r++) {
+            newCol[(r + dir + this.ROWS) % this.ROWS] = this.grid[r][col];
+        }
+        for (let r = 0; r < this.ROWS; r++) {
+            this.grid[r][col] = newCol[r];
+        }
+    }
+
+    // ===== 配对检测（核心）=====
+    // 每张牌只参与一次配对，优先右邻再下邻
+    findMatches() {
+        const paired = [];
+        for (let r = 0; r < this.ROWS; r++) {
+            paired[r] = new Array(this.COLS).fill(false);
+        }
+
+        const result = [];
+
+        for (let r = 0; r < this.ROWS; r++) {
+            for (let c = 0; c < this.COLS; c++) {
+                if (this.grid[r][c] === null || paired[r][c]) continue;
+
+                // 先尝试和右邻配对
+                if (c + 1 < this.COLS && !paired[r][c + 1]
+                    && this.grid[r][c] === this.grid[r][c + 1]) {
+                    paired[r][c] = true;
+                    paired[r][c + 1] = true;
+                    result.push([r, c], [r, c + 1]);
+                    continue;  // 已配对，跳过下邻检查
+                }
+
+                // 再尝试和下邻配对
+                if (r + 1 < this.ROWS && !paired[r + 1] && !paired[r + 1][c]
+                    && this.grid[r][c] === this.grid[r + 1][c]) {
+                    paired[r][c] = true;
+                    paired[r + 1][c] = true;
+                    result.push([r, c], [r + 1, c]);
+                }
+            }
+        }
+
+        // 转成 Set 去重（保险起见）
+        return new Set(result.map(item => item[0] + ',' + item[1]));
+    }
+
+    // 执行滑动 → 消除 → 检查胜负
+    async doSlide(type, index, dir) {
+        if (this.animating) return;
+        this.animating = true;
+        this.sound.playSlide();
+
+        if (type === 'row') {
+            this.slideRow(index, dir);
+        } else {
+            this.slideCol(index, dir);
+        }
+        this.steps--;
+
+        this.render();
+        await this.delay(200);
+
+        // 连锁消除（消除后可能产生新的相邻对）
+        await this.processMatches();
+
+        this.updateUI();
+        this.animating = false;
+        this.checkEnd();
+    }
+
+    // 反复检查并消除，直到没有可消除的对
+    async processMatches() {
+        let matches = this.findMatches();
+        while (matches.size > 0) {
+            this.sound.playMatch();
+
+            // 触发粒子效果 + 播放消除动画
+            matches.forEach(key => {
+                const parts = key.split(',');
+                const r = parseInt(parts[0]);
+                const c = parseInt(parts[1]);
+                const cell = this.getCell(r, c);
+                if (cell) {
+                    cell.classList.add('matched');
+                    const rc = cell.getBoundingClientRect();
+                    Particles.emit(rc.left + rc.width / 2, rc.top + rc.height / 2, 8);
+                }
+            });
+
+            // 计分
+            this.score += matches.size * 10;
+
+            // 等待动画
+            await this.delay(500);
+
+            // 实际从 grid 中移除
+            matches.forEach(key => {
+                const parts = key.split(',');
+                const r = parseInt(parts[0]);
+                const c = parseInt(parts[1]);
+                this.grid[r][c] = null;
+            });
+
+            this.render();
+            await this.delay(200);
+
+            // 再次检查是否有新的配对
+            matches = this.findMatches();
+        }
+    }
+
+    // 获取某个格子的 DOM 元素
+    getCell(r, c) {
+        return this.boardEl.children[r * this.COLS + c];
+    }
+
+    // 检查胜负
+    checkEnd() {
+        const left = this.countRemaining();
+        if (left === 0) {
+            this.sound.stopBGM();
+            this.showModal(
+                '🎉 恭喜通关！',
+                '成功消除所有麻将牌！\n\n最终得分：' + this.score + '\n剩余步数：' + this.steps
+            );
+        } else if (this.steps <= 0) {
+            this.sound.stopBGM();
+            this.showModal(
+                '😢 步数用完',
+                '还剩 ' + left + ' 张牌未消除\n\n最终得分：' + this.score
+            );
+        }
+    }
+
+    showModal(title, msg) {
+        document.getElementById('modal-title').textContent = title;
+        document.getElementById('modal-msg').textContent = msg;
+        document.getElementById('modal').classList.add('show');
+    }
+
+    restart() {
+        document.getElementById('modal').classList.remove('show');
+        this.steps = this.maxSteps;
+        this.score = 0;
+        this.animating = false;
+        this.setupBoard();
+        this.render();
+        this.updateUI();
+        this.sound.init();
+        this.sound.startBGM();
+    }
+
+    toggleSound() {
+        this.sound.toggleSound();
+        this.updateUI();
+    }
+
+    delay(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    // ===== 触摸/鼠标事件绑定 =====
+    bindEvents() {
+        let startX = 0;
+        let startY = 0;
+        let startRow = -1;
+        let startCol = -1;
+        let isDragging = false;
+
+        // 统一获取位置（兼容 mouse 和 touch）
+        const getPos = (e) => {
+            // touchend 用 changedTouches，其余用 touches 或 e 本身
+            if (e.changedTouches && e.changedTouches.length > 0) {
+                return { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY };
+            }
+            if (e.touches && e.touches.length > 0) {
+                return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }
+            return { x: e.clientX, y: e.clientY };
+        };
+
+        const onStart = (e) => {
+            if (this.animating) return;
+            const p = getPos(e);
+            startX = p.x;
+            startY = p.y;
+            isDragging = true;
+            startRow = -1;
+            startCol = -1;
+
+            // 找到点击的是哪个格子
+            const cell = e.target.closest('.cell');
+            if (cell && !cell.classList.contains('empty')) {
+                startRow = parseInt(cell.dataset.r);
+                startCol = parseInt(cell.dataset.c);
+            }
+        };
+
+        const onEnd = (e) => {
+            if (!isDragging) return;
+            isDragging = false;
+            if (startRow < 0) return;
+
+            const p = getPos(e);
+            const dx = p.x - startX;
+            const dy = p.y - startY;
+            const adx = Math.abs(dx);
+            const ady = Math.abs(dy);
+
+            // 滑动距离太短，忽略
+            if (Math.max(adx, ady) < 25) return;
+
+            if (adx > ady) {
+                // 水平滑动 → 整行移动
+                this.doSlide('row', startRow, dx > 0 ? 1 : -1);
+            } else {
+                // 垂直滑动 → 整列移动
+                this.doSlide('col', startCol, dy > 0 ? 1 : -1);
+            }
+        };
+
+        // 用 { passive: true } 避免阻止滚动（棋盘本身 touch-action:none）
+        this.boardEl.addEventListener('mousedown', onStart);
+        window.addEventListener('mouseup', onEnd);
+        this.boardEl.addEventListener('touchstart', onStart, { passive: true });
+        window.addEventListener('touchend', onEnd);
+    }
+}
+
+// ==================== 启动游戏 ====================
+// 8×8 棋盘，50 步限制
+const game = new Game(8, 8, 50);
+</script>
+</body>
+</html>
